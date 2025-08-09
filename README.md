@@ -1,53 +1,133 @@
+# 📄 Structured Contract Metadata Extraction
+
+Trích xuất **metadata hợp đồng** từ file **PDF** bằng OCR (**Unstract LLM
+Whisperer**) và LLM (**Google Gemini** qua LangChain). Kết quả được chuẩn hoá
+theo **schema Pydantic** và lưu thành `*.pdf.json`.
+
+> Ví dụ nhanh:
+>
+> ```bash
+> python extract.py assets/files/AlertMedia_Contract.pdf
+> ```
+
+---
+
+## 📑 Mục lục
+
+- [1) Tổng quan](#1-tổng-quan)
+- [2) Sơ đồ Flow (Mermaid)](#2-sơ-đồ-flow-mermaid)
+- [3) Kiến trúc & Thành phần](#3-kiến-trúc--thành-phần)
+- [4) Yêu cầu](#4-yêu-cầu)
+- [5) Cài đặt](#5-cài-đặt)
+- [6) Cấu hình môi trường (`.env`)](#6-cấu-hình-môi-trường-env)
+- [7) Cách chạy](#7-cách-chạy)
+- [8) Đầu ra (schema)](#8-đầu-ra-schema)
+- [9) Cache & hiệu năng](#9-cache--hiệu-năng)
+- [10) Xử lý lỗi & khắc phục](#10-xử-lý-lỗi--khắc-phục)
+- [11) Tuỳ biến nhanh](#11-tùy-biến-nhanh)
+- [12) Cấu trúc thư mục](#12-cấu-trúc-thư-mục)
+- [13) Ghi chú bảo mật](#13-ghi-chú-bảo-mật)
+- [14) Lộ trình / Roadmap](#14-lộ-trình--roadmap)
+
+---
+
 ## 1) Tổng quan
 
-Repo này trích xuất **metadata hợp đồng** từ file **PDF**. Luồng xử lý:
+Luồng xử lý 5 bước:
 
-1. **OCR** / chuyển đổi PDF → text bằng **Unstract LLM Whisperer**.
-2. Dùng **Gemini (Google Generative AI)** qua LangChain để **điền dữ liệu** vào
+1. **OCR**: Chuyển PDF → text bằng **Unstract LLM Whisperer**.
+2. **LLM Extraction**: Dùng **Google Gemini** qua LangChain để điền dữ liệu vào
    schema `ContractExtraction` (Pydantic).
-3. Chuẩn hoá kết quả và **ghi ra `<tên_file>.pdf.json`** cạnh file gốc.
-4. Có **cache tạm** theo nội dung file để tránh OCR lại cho lần chạy sau.
-
-> Ví dụ chạy: `python extract.py assets/files/AlertMedia_Contract.pdf`
-
----
-
-## 2) Kiến trúc nhanh
-
-- `extract.py`: entrypoint chính (đọc PDF, OCR, gọi LLM, ghi JSON).
-- `ContractExtraction`: schema kết quả (Pydantic).
-- OCR: `LLMWhispererClientV2` (Unstract).
-- LLM: `ChatGoogleGenerativeAI` (Gemini 1.5 Flash mặc định).
-- Cache: lưu tại thư mục tạm của OS (`tempfile.gettempdir()`), tên file dựa trên
-  2 MD5 block đầu/cuối của PDF.
+3. **Chuẩn hoá**: Ép kiểu số/t iền, giữ nguyên định dạng ngày trong tài liệu.
+4. **Ghi JSON**: Tạo `<tên_file>.pdf.json` cạnh file gốc.
+5. **Cache**: Lưu text OCR ở thư mục tạm để lần sau không OCR lại.
 
 ---
 
-## 3) Yêu cầu
+## 2) Sơ đồ Flow (Mermaid)
+
+### 2.1. Flow tổng quan (quy trình người dùng)
+
+```mermaid
+flowchart TD
+    A[Người dùng chỉ định<br/>đường dẫn: file hoặc thư mục] --> B{Là file .pdf?}
+    B -- Có --> C[Kiểm tra cache OCR]
+    B -- Là thư mục --> B1[Liệt kê .pdf (1 cấp hoặc đệ quy*)] --> C
+
+    C -- Cache tồn tại --> D[Đọc text từ cache]
+    C -- Không có cache --> E[OCR với Unstract LLM Whisperer]
+    E --> F[Ghi text OCR vào cache] --> D
+
+    D --> G[Chuẩn bị prompt & schema Pydantic]
+    G --> H[Gọi LLM: Gemini via LangChain]
+    H --> I{Kết quả là JSON hợp lệ?}
+
+    I -- Có --> J[Coercion hậu xử lý<br/>(tiền tệ → float, số nguyên, v.v.)]
+    I -- Không --> I1[Thử strip code fences /<br/>bắt JSON cuối bằng regex] --> I
+
+    J --> K[Viết file<br/>&lt;tên_file&gt;.pdf.json]
+    K --> L[In tóm tắt/nhật ký tiến trình]
+    L --> M[Hoàn tất]
+
+    note over B1: *Tuỳ bản: có thể duyệt đệ quy (rglob) theo cấu hình
+```
+
+### 2.2. Data Flow & điểm ràng buộc
+
+```mermaid
+flowchart LR
+    PDF[PDF Input] -->|Unstract| OCR[Text (UTF-8)]
+    subgraph Post-OCR
+        OCR --> Cache[Cache @ OS tempdir]
+        Cache --> OCR
+    end
+    OCR -->|Prompt + Schema| LLM[Gemini (LangChain)]
+    LLM -->|Raw JSON string| Parse[Pydantic Validation]
+    Parse -->|ok| Normalize[Coercion số & tiền]
+    Normalize --> Output[<original>.pdf.json]
+    Parse -->|fail| Fallback[Strip fences + regex]
+    Fallback --> Parse
+```
+
+---
+
+## 3) Kiến trúc & Thành phần
+
+- **`extract.py`**: Entrypoint chính (đọc PDF, OCR, gọi LLM, chuẩn hoá, ghi
+  JSON).
+- **Schema**: `ContractExtraction` (Pydantic).
+- **OCR**: `LLMWhispererClientV2` (Unstract).
+- **LLM**: `ChatGoogleGenerativeAI` (mặc định `gemini-1.5-flash`,
+  `temperature=0`).
+- **Cache**: lưu tại `tempfile.gettempdir()`; tên file dựa trên MD5 block
+  đầu/cuối (và có thể kèm size/mtime tuỳ bản code của bạn).
+
+---
+
+## 4) Yêu cầu
 
 - **Python 3.10+** (khuyến nghị 3.11).
-- Tài khoản/credentials:
+- API keys:
 
-  - **Google Generative AI**: `GOOGLE_API_KEY`
-  - **Unstract LLM Whisperer**: API key & (tuỳ chọn) endpoint.
+  - **Google Generative AI** → `GOOGLE_API_KEY`
+  - **Unstract LLM Whisperer** → `UNSTRACT_API_KEY` (hoặc biến tên tương đương
+    tuỳ SDK)
 
 - Thư viện: xem `requirements.txt`.
 
 ---
 
-## 4) Cài đặt
+## 5) Cài đặt
 
 ### macOS / Linux
 
 ```bash
-# 1) clone hoặc tải source
+git clone https://github.com/your-org/structured-extraction.git
 cd structured-extraction
 
-# 2) tạo venv
 python3 -m venv venv
 source venv/bin/activate
 
-# 3) cài dependencies
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
@@ -55,6 +135,7 @@ pip install -r requirements.txt
 ### Windows (PowerShell)
 
 ```powershell
+git clone https://github.com/your-org/structured-extraction.git
 cd structured-extraction
 
 python -m venv venv
@@ -66,9 +147,9 @@ pip install -r requirements.txt
 
 ---
 
-## 5) Cấu hình môi trường (`.env`)
+## 6) Cấu hình môi trường (`.env`)
 
-Tạo file `.env` ở thư mục gốc (cùng cấp `extract.py`) và điền:
+Tạo file `.env` ở thư mục gốc:
 
 ```env
 # Google Gemini
@@ -76,43 +157,48 @@ GOOGLE_API_KEY=your_google_api_key
 
 # Unstract LLM Whisperer
 UNSTRACT_API_KEY=your_unstract_api_key
-# (tuỳ chọn, nếu tổ chức của bạn có endpoint riêng)
+# (Tuỳ chọn) nếu tổ chức có endpoint riêng:
 UNSTRACT_BASE_URL=https://api.unstract.com
 ```
 
-> **Lưu ý:** Tên biến cho Unstract có thể khác tuỳ tài khoản/SDK (một số bản
-> dùng `LLMWHISPERER_API_KEY`, `LLMWHISPERER_BASE_URL`). Nếu SDK của bạn yêu cầu
-> tên khác, đổi lại tương ứng theo tài liệu nhà cung cấp.
+> Lưu ý: Một số SDK dùng biến khác như `LLMWHISPERER_API_KEY`,
+> `LLMWHISPERER_BASE_URL`. Hãy kiểm tra tài liệu SDK bạn dùng để đặt đúng tên
+> biến.
 
 ---
 
-## 6) Cách chạy
+## 7) Cách chạy
 
-### 6.1. Chạy 1 file PDF
+### 7.1. 1 file PDF
 
 ```bash
 python extract.py assets/files/AlertMedia_Contract.pdf
 ```
 
-Kết quả:
-
-- In ra **text OCR** (để bạn đối chiếu).
-- Gọi Gemini để trích xuất theo schema.
-- Tạo file JSON: `assets/files/AlertMedia_Contract.pdf.json`
-
-### 6.2. Chạy cả thư mục
+### 7.2. Cả thư mục
 
 ```bash
 python extract.py assets/files
 ```
 
-Script sẽ duyệt **tất cả `.pdf`** trong thư mục (không đệ quy).
+> Bản mặc định duyệt **1 cấp** (không đệ quy). Nếu bạn đã bật đệ quy, ghi chú
+> trong `extract.py`.
+
+### 7.3. Flags gợi ý (nếu bản code của bạn hỗ trợ)
+
+```bash
+# Giới hạn log OCR (tránh lộ dữ liệu)
+python extract.py assets/files/AlertMedia_Contract.pdf --preview-chars 1000
+
+# Chạy song song N tác vụ
+python extract.py assets/files --workers 4
+```
 
 ---
 
-## 7) Đầu ra (schema)
+## 8) Đầu ra (schema)
 
-Ví dụ rút gọn:
+Ví dụ:
 
 ```json
 {
@@ -140,78 +226,62 @@ Ví dụ rút gọn:
 }
 ```
 
-- Số tiền được chuẩn hoá thành **float** (bỏ `$` và `,`).
-- Ngày giữ nguyên **string** đúng như trong tài liệu.
+**Quy ước**
+
+- Số tiền: **float** (bỏ `$`, `,`).
+- Ngày: **string** y nguyên như tài liệu.
+- Không đoán nếu không có: dùng **`null`**.
 
 ---
 
-## 8) Cache & hiệu năng
+## 9) Cache & hiệu năng
 
-- File PDF ≥ **4 KB** mới được xử lý. Nếu nhỏ hơn sẽ báo lỗi.
-- Cache OCR lưu ở _thư mục tạm_ của hệ điều hành. Tên file cache =
-  `md5_block_đầu` + `md5_block_cuối`.
-- Xoá cache để OCR lại:
+- Mặc định chỉ xử lý PDF **≥ 4KB** (file quá nhỏ thường không hợp lệ).
+- Cache OCR ở **thư mục tạm của OS** để tiết kiệm thời gian/chi phí cho lần chạy
+  sau.
+- Xoá cache:
 
-  - Xác định tên cache qua hàm `generate_cache_file_name()` (hoặc chạy lại với
-    file đã _thay đổi nội dung_).
-  - Hoặc dọn toàn bộ thư mục tạm của hệ thống (cân nhắc trước khi làm).
+  - Dọn thư mục tạm của hệ điều hành (cân nhắc).
+  - Hoặc thay đổi nội dung file để tạo cache key mới.
 
-**Vì sao có cache?** OCR là bước tốn thời gian/chi phí; cache giúp chạy lặp
-nhanh và tiết kiệm.
+- (Tuỳ chọn) Chạy song song bằng `--workers N` nếu code đã hỗ trợ.
 
 ---
 
-## 9) Xử lý lỗi & lưu ý
+## 10) Xử lý lỗi & khắc phục
 
-- `Usage: python script.py <file_or_directory>` → Bạn chưa truyền đường dẫn;
-  dùng đúng cú pháp (file **hoặc** thư mục).
-- `File too small to process.` → PDF nhỏ hơn 4 KB. Kiểm tra lại file đầu vào.
+- `Usage: python extract.py <file_or_directory>` → Thiếu đường dẫn, truyền file
+  hoặc thư mục.
+- `File too small to process.` → PDF < 4KB. Kiểm tra lại input.
 - `... is not a valid file or directory.` → Sai path hoặc không phải `.pdf`.
-- `OCR failed: ...` → Kiểm tra kết nối mạng, **UNSTRACT_API_KEY** hoặc endpoint.
-- `Could not validate JSON. Returning raw output.` → LLM trả về JSON chưa chuẩn;
-  script vẫn ghi ra **raw** để bạn tự kiểm tra. Gợi ý: thử lại với
-  `model="gemini-1.5-pro"` trong code nếu cần độ chính xác cao hơn.
+- `OCR failed: ...` → Kiểm tra mạng, `UNSTRACT_API_KEY`, endpoint.
+- `Could not validate JSON. Returning raw output.` → LLM trả JSON chưa chuẩn;
+  file vẫn lưu raw để kiểm tra. Có thể thử model **`gemini-1.5-pro`**.
 
 ---
 
-## 10) Tuỳ biến nhanh
+## 11) Tuỳ biến nhanh
 
 - Đổi model:
 
-  ```python
-  llm = ChatGoogleGenerativeAI(model="gemini-1.5-pro", temperature=0)
-  ```
-
-- Bổ sung field mới: thêm vào `ContractExtraction` (Pydantic) và cập nhật mô tả.
-- Ép kiểu tiền tệ khác: thêm key vào `_coerce_money_to_number()`.
-
----
-
-## 11) Ví dụ thao tác thực tế
-
-```bash
-# 1) Kích hoạt venv
-source venv/bin/activate          # macOS/Linux
-# .\venv\Scripts\Activate.ps1     # Windows
-
-# 2) Chạy một file
-python extract.py assets/files/AlertMedia_Contract.pdf
-
-# 3) Chạy cả thư mục
-python extract.py assets/files
+```python
+llm = ChatGoogleGenerativeAI(model="gemini-1.5-pro", temperature=0)
 ```
 
+- Thêm field mới → cập nhật `ContractExtraction` (Pydantic) + mô tả.
+- Chuẩn hoá kiểu số/tiền → thêm key vào `_coerce_money_to_number()` hoặc
+  `_coerce_int()`.
+
 ---
 
-## 12) Cấu trúc thư mục (tham khảo)
+## 12) Cấu trúc thư mục
 
 ```
 structured-extraction/
 ├── assets/
-│   ├── files/         # PDF đầu vào
-│   └── imgs/          # (tuỳ chọn) ảnh minh họa
-├── venv/              # môi trường ảo
-├── .env               # API keys (không commit)
+│   └── files/               # PDF đầu vào
+├── venv/                    # môi trường ảo
+├── .env                     # API keys (không commit)
 ├── .gitignore
 ├── extract.py
 ├── README.md
@@ -220,13 +290,9 @@ structured-extraction/
 
 ---
 
-## 13) Câu hỏi thường gặp
+## 13) Ghi chú bảo mật
 
-**Q:** Có thể chạy offline không? **A:** Không. Cả OCR (Unstract) và LLM
-(Gemini) đều gọi dịch vụ cloud.
-
-**Q:** PDF scan kém chất lượng? **A:** OCR có thể sai. Hãy thử bản gốc độ phân
-giải cao hơn hoặc tăng chất lượng scan.
-
-**Q:** Muốn chạy hàng loạt theo cây thư mục? **A:** Hiện tại chỉ duyệt **một
-cấp**. Bạn có thể mở rộng `enumerate_pdf_files()` để duyệt đệ quy.
+- Hạn chế in **toàn bộ text OCR** trong log; chỉ in **preview**.
+- Không commit `.env`/API keys.
+- Với tài liệu nhạy cảm, chạy trong môi trường cách ly và đảm bảo chính sách
+  data retention của nhà cung cấp dịch vụ.
