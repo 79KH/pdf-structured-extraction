@@ -50,43 +50,44 @@ Luồng xử lý 5 bước:
 
 ```mermaid
 flowchart TD
-    A[Người dùng chỉ định<br/>đường dẫn: file hoặc thư mục] --> B{Là file .pdf?}
-    B -- Có --> C[Kiểm tra cache OCR]
-    B -- Là thư mục --> B1[Liệt kê .pdf (1 cấp hoặc đệ quy*)] --> C
+    A["Chọn đường dẫn (file / thư mục)"] --> B{Là tệp .pdf?}
+    B -- "Có" --> C["Kiểm tra cache OCR"]
+    B -- "Là thư mục" --> B1["Liệt kê các tệp .pdf"] --> C
 
-    C -- Cache tồn tại --> D[Đọc text từ cache]
-    C -- Không có cache --> E[OCR với Unstract LLM Whisperer]
-    E --> F[Ghi text OCR vào cache] --> D
+    C -- "Có cache" --> D["Đọc text từ cache"]
+    C -- "Không có cache" --> E["OCR (Unstract LLM Whisperer)"] --> F["Ghi text vào cache"] --> D
 
-    D --> G[Chuẩn bị prompt & schema Pydantic]
-    G --> H[Gọi LLM: Gemini via LangChain]
-    H --> I{Kết quả là JSON hợp lệ?}
+    D --> G["Chuẩn bị prompt + schema Pydantic"]
+    G --> H["Gọi LLM Gemini (LangChain)"]
+    H --> I{JSON hợp lệ?}
 
-    I -- Có --> J[Coercion hậu xử lý<br/>(tiền tệ → float, số nguyên, v.v.)]
-    I -- Không --> I1[Thử strip code fences /<br/>bắt JSON cuối bằng regex] --> I
+    I -- "Có" --> J["Hậu xử lý (ép kiểu tiền / số)"]
+    I -- "Không" --> I1["Strip code fences + regex JSON cuối"] --> I
 
-    J --> K[Viết file<br/>&lt;tên_file&gt;.pdf.json]
-    K --> L[In tóm tắt/nhật ký tiến trình]
-    L --> M[Hoàn tất]
-
-    note over B1: *Tuỳ bản: có thể duyệt đệ quy (rglob) theo cấu hình
+    J --> K["Ghi <tên_file>.pdf.json"]
+    K --> L["Ghi log tóm tắt"]
+    L --> M["Hoàn tất"]
 ```
 
 ### 2.2. Data Flow & điểm ràng buộc
 
 ```mermaid
 flowchart LR
-    PDF[PDF Input] -->|Unstract| OCR[Text (UTF-8)]
-    subgraph Post-OCR
-        OCR --> Cache[Cache @ OS tempdir]
-        Cache --> OCR
-    end
-    OCR -->|Prompt + Schema| LLM[Gemini (LangChain)]
-    LLM -->|Raw JSON string| Parse[Pydantic Validation]
-    Parse -->|ok| Normalize[Coercion số & tiền]
-    Normalize --> Output[<original>.pdf.json]
-    Parse -->|fail| Fallback[Strip fences + regex]
-    Fallback --> Parse
+    PDF[PDF Input] --> OCR["OCR\n(Unstract LLM Whisperer)"]
+    OCR --> TXT["Text (UTF-8)"]
+
+    %% Cache ghi/đọc quanh Text
+    TXT -->|ghi| CACHE[("Cache @ OS tempdir")]
+    CACHE -.->|đọc| TXT
+
+    %% LLM & parse
+    TXT --> LLM["LLM: Gemini via LangChain"]
+    LLM --> PARSE{"JSON hợp lệ?"}
+    PARSE -- "Có" --> NORM["Coercion số/tiền"]
+    NORM --> OUT["<original>.pdf.json"]
+
+    PARSE -- "Không" --> FALL["Strip code fences / lấy JSON cuối"]
+    FALL --> PARSE
 ```
 
 ---
