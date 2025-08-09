@@ -1,0 +1,23 @@
+{
+  "SupplierName": "Alpha NetSolutions, Inc.",
+  "OrderID": "000405",
+  "AccountNumber": null,
+  "ContractID": null,
+  "CustomerServiceAddress": "100 Franklin Street 8th Floor Boston, MA 02110",
+  "Product": "Professional Services",
+  "ServiceName": "Essentials Support Plan",
+  "ServiceDescription": "Essentials Plan Coverage per windows server or virtual server, per month. Includes our agent, monitoring, asset management, remote control agent, remote only critical services, and support for all inf 24x7 Emergency Response, priced per server. ANS will provide monitoring and best-effort resolution of critical issues on a 24x7 basis. If an issue arises during off-hours time, our Network Operations Center (NOC) will attempt to resolve the problem remotely. If the attempt to repair the degradation remotely is unsuccessful, ANS will contact the client by phone to determine whether an off-hours onsite visit is warranted. Any off-hours onsite work will be billed at a 4-hour minimum at 1.5x of current bench rate. Essentials Plan Coverage per windows or Macintosh PC or laptop user, per month. Includes our agent, monitoring, asset management, remote control agent, support for smartphone and tablet, remote only critical services, 24x7 Emergency Response and Help Desk for Essentials Support Endpoints. ANS will provide monitoring and best-effort resolution of critical issues on a 24x7 basis. If an issue arises during off-hours time, our Network Operations Center (NOC) will attempt to resolve the problem remotely. If the attempt to repair the degradation remotely is unsuccessful, ANS will contact the client by phone to determine whether an off-hours onsite visit is warranted. Any off-hours onsite work will be billed at a 4-hour minimum at 1.5x of current bench rate. This is available with our Platinum Plan (NetCare) only.",
+  "Quantity": null,
+  "BillingPlanType": "Monthly",
+  "ContractTermMonths": 12,
+  "MRCMonthlyCharge": 9535,
+  "NRCOneTimeCharge": 4240,
+  "AnnualCharge": 114420,
+  "ContractValue": 118660,
+  "ContractSignedDate": "09/22/2021",
+  "ContractStartDate": null,
+  "ContractEndDate": null,
+  "NoticePeriodDays": 90,
+  "AutoRenew": "Yes",
+  "KeyContractTermLanguage": null
+}

@@ -1,0 +1,23 @@
+{
+  "SupplierName": "AlertMedia",
+  "OrderID": null,
+  "AccountNumber": null,
+  "ContractID": null,
+  "CustomerServiceAddress": null,
+  "Product": "Software",
+  "ServiceName": "AlertMedia Notification Center (Enterprise)",
+  "ServiceDescription": "mass notification software platform",
+  "Quantity": 650,
+  "BillingPlanType": "Monthly",
+  "ContractTermMonths": 36,
+  "MRCMonthlyCharge": 650,
+  "NRCOneTimeCharge": null,
+  "AnnualCharge": 6555,
+  "ContractValue": 23598,
+  "ContractSignedDate": "March 7, 2017",
+  "ContractStartDate": "May 1, 2017",
+  "ContractEndDate": null,
+  "NoticePeriodDays": null,
+  "AutoRenew": "No",
+  "KeyContractTermLanguage": null
+}
